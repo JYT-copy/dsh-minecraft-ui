@@ -1,6 +1,6 @@
 {
   "name": "dsh-minecraft-theme",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Minecraft-style theme for the dsh web GUI: blocky pixel components, photo wallpapers with local upload, bundled Minecraft UI sound samples (with synthesized fallback), and local BGM with a crossfading playlist",
   "icon": "icon.svg",
   "type": "module",

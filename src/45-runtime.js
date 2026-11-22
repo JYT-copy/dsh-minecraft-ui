@@ -896,11 +896,20 @@
       mcSound('setSfxVolume', settings.sfx.volume)
       mcSound('setBgmVolume', settings.bgm.enabled ? settings.bgm.volume : 0)
       const wantBgm = settings.enabled && settings.bgm.enabled
-      if (wantBgm) {
-        if (!mcSound('isBgmPlaying')) mcSound('playBgmTrack', settings.bgm.trackId || undefined)
-      } else if (mcSound('isBgmPlaying')) {
-        mcSound('stopBgm')
+      if (!wantBgm) {
+        if (mcSound('isBgmPlaying')) mcSound('stopBgm')
+        return
       }
+      const desired = settings.bgm.trackId || ''
+      const playing = !!mcSound('isBgmPlaying')
+      const current = mcSound('getBgmTrack') || ''
+      if (!playing) {
+        /* 没在播：按选中的曲子（不选 = 默认第一首）开始 */
+        mcSound('playBgmTrack', desired || undefined)
+        return
+      }
+      /* 正在播：目标曲目与当前曲目不同才切歌，避免调音量时重播 */
+      if (desired && current && desired !== current) mcSound('playBgmTrack', desired)
     }
 
     /** Switch to the next background-music track (HUD button / options panel). */

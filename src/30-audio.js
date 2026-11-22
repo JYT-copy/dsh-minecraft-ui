@@ -1509,6 +1509,15 @@ function mcSndIsBgmPlaying() {
   }
 }
 
+/** 当前（最近一次）BGM 曲目 id，供调用方判断是否需要切歌。 */
+function mcSndGetBgmTrack() {
+  try {
+    return typeof mcSndBgmCurrentId === 'string' ? mcSndBgmCurrentId : ''
+  } catch (e) {
+    return ''
+  }
+}
+
 /* ---------------------------------------------------------------------------
  * 7. 音量控制
  * -------------------------------------------------------------------------*/
@@ -1597,6 +1606,8 @@ const MC_AUDIO = {
   stopBgm: mcSndStopBgm,
   /** BGM 是否在播放。 */
   isBgmPlaying: mcSndIsBgmPlaying,
+  /** 当前（最近一次）BGM 曲目 id；尚未播放时为空串。 */
+  getBgmTrack: mcSndGetBgmTrack,
 
   /* —— 辅助：整页音频挂起 / 恢复（可见性由引擎自动处理，这里留给集成方手动控制） —— */
   suspend: mcSndSuspend,

@@ -596,6 +596,7 @@
               title: (entry.source === 'user' ? mcT('bgm.mine') + ' · ' : '') + (entry.name || entry.id),
               onClick: function onClick() {
                 mcSound('click')
+                mcSound('unlock')
                 mcSettings.patch({ bgm: { enabled: true, trackId: entry.id } })
                 mcSyncAudio()
                 mcAchievement('trackOn', entry.name || entry.id)
