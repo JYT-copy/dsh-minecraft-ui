@@ -443,6 +443,11 @@ async function serveMusicFile(req, res) {
 
 /**
  * Mount the plugin: register the static asset routes.
+ *
+ * Since DSH 0.3 a route's `auth` defaults to `required`, which answers 401 to the
+ * plain `<img src>` / `fetch` requests this plugin's client makes. These routes
+ * only expose local media the same user already owns, so they stay `anonymous`
+ * exactly like the shipped plugin-bundle route does.
  * @param {import('cordis').Context} ctx - host root context.
  */
 export function apply(ctx) {
@@ -452,21 +457,25 @@ export function apply(ctx) {
       ctx.webServer.register({
         kind: 'prefix',
         path: ASSET_PREFIX,
+        auth: 'anonymous',
         handler: serveWallpaper,
       }),
       ctx.webServer.register({
         kind: 'prefix',
         path: SOUND_PREFIX,
+        auth: 'anonymous',
         handler: createAssetHandler(SOUND_PREFIX, [USER_ASSET_DIRS.sfx, SOUND_DIR], SOUND_NAME, 'audio/mpeg'),
       }),
       ctx.webServer.register({
         kind: 'exact',
         path: MUSIC_LIST,
+        auth: 'anonymous',
         handler: serveMusicList,
       }),
       ctx.webServer.register({
         kind: 'prefix',
         path: MUSIC_PREFIX,
+        auth: 'anonymous',
         handler: serveMusicFile,
       }),
     ]
