@@ -238,7 +238,119 @@ git push --follow-tags                # 把新 tag 推上去，README 的 versio
 
 ---
 
-## 9. 万一收到版权投诉
+## 9. 怎么改、怎么加功能
+
+### 9.1 先理解这套代码的形状
+
+这个插件**没有打包器、没有 TypeScript、没有 JSX、没有运行时依赖**。它只有两半：
+
+| 一半 | 文件 | 跑在哪 | 干什么 |
+| --- | --- | --- | --- |
+| 客户端 | `src/*.js` → 拼成 `lib/client.js` | 浏览器/webview | 界面、壁纸、音效、BGM、设置页 |
+| 宿主 | `index.js` | Node 侧 | 只做一件事：把 `assets/` 下的壁纸 / 音效 / 音乐用 HTTP 路由喂给客户端 |
+
+`lib/client.js` 是 `build.mjs` 把 `src/` 里 11 个文件**按固定顺序**拼起来的单文件产物。
+顺序就是依赖顺序，不能乱：
+
+| 文件 | 职责 |
+| --- | --- |
+| `00-head.js` | 模块外壳、`h()`（就是 `React.createElement` 的别名） |
+| `10-store.js` | 默认配置、`mcMerge`/`mcNormalize`、配色令牌 `mcTokens`、中英文案字典 |
+| `20-wallpapers.js` | 9 幅程序化像素壁纸的绘制函数 |
+| `25-photos.js` | 实景壁纸目录（运行时从 `/api/minecraft-ui/wallpapers` 拉） |
+| `27-library.js` | IndexedDB 用户素材库（上传的壁纸和音乐） |
+| `30-audio.js` | WebAudio 引擎：采样播放 + 合成兜底 + BGM 交叉淡入 |
+| `40-styles.js` | 全部 CSS（`MC_CSS` 一整段模板字符串） |
+| `45-runtime.js` | 壁纸层、定时轮换、音效调度、成就提示 |
+| `50-ui.js` | HUD 控制台、设置页、各面板（React 组件） |
+| `60-apply.js` | 插件生命周期：注册插槽、注入样式、绑快捷键、暴露 `window.MinecraftUI` |
+| `99-tail.js` | 导出插件对象（`name`/`inject`/`apply`） |
+
+> 客户端只有三个 React API 可用：`createElement`、`useState`、`useEffect`。
+> 没有 `useRef`、没有 `useMemo`——需要跨渲染保存东西就用模块级变量（现有代码都是这么写的）。
+
+### 9.2 改完要做的三件事
+
+```powershell
+node build.mjs          # 1. 重新拼 lib/client.js（失败会打印哪一行语法错）
+node test\*.cjs         # 2. 自检（见第 8 节那一串）
+# 3. 让运行中的界面加载新代码：刷新网页（Ctrl+R）；不生效就
+#    plugin_manager set_bundle dsh-minecraft-theme enabled:false 再 true
+```
+
+开发阶段请用**本地链接安装**（`plugin_manager install_bundle <本仓库绝对路径>`）：
+profile 里是符号链接，改完只需 `node build.mjs` + 刷新，不必重装、不必发版。
+装 npm 包的那份是实体文件，改了不生效——所以改代码要用链接那份。
+
+### 9.3 六种常见改法
+
+**① 加一个设置项**
+
+1. `10-store.js` 的 `MC_DEFAULTS` 里加字段（例如 `ui.mine: false`）；
+2. 同一文件的 `mcNormalize()` 里加范围夹取（布尔/枚举直接兜底，数值 `mcClamp`）；
+3. 字典 `MC_I18N.zh` 与 `.en` **各加一条**（`test/i18n-audit.cjs` 会检查两边的键是否对齐）；
+4. `50-ui.js` 里加一行 `McRow`（开关用 `McToggle`，数值用 `McRange`，枚举用小方块按钮组，
+   参考设置页里「壁纸轮换间隔」那几行）；
+5. 在消费的地方读 `mcSettings().ui.mine`，改完 `mcStore.patch({ ui: { mine: v } })`。
+
+**② 加一个 HUD 按钮**：`50-ui.js` 的 `MC_ICONS` 里画一个 12×12 点阵图标，再在 HUD 的按钮组里加一项
+`{ key, icon, title, onClick }`。HUD 是 3 列布局，按钮数最好保持 3 的倍数，否则最后一行会空。
+
+**③ 加一个音效**：把 mp3 放进 `assets/sfx/`，在 `30-audio.js` 的采样清单里登记键名，
+然后 `mcSound('<键名>')` 即可。**务必保留合成兜底**——别人装的时候可能没有这些文件。
+
+**④ 加一张壁纸**：
+- 公开素材：`assets/wallpapers/<slug>.webp` + `manifest.json` 里加 `{slug, name, desc}`；
+- 私人素材：放 `~/.dsh/minecraft-ui/assets/wallpapers/` 并写 `manifest.local.json`（这个文件不进仓库）。
+
+推荐 1600 宽、WebP q72，同时出一张 480 宽的 `<slug>.thumb.webp`（选择面板用它，省内存）。
+
+**⑤ 改配色**：只改 `10-store.js` 的 `mcTokens()` 里那几条 alpha 曲线。
+默认逻辑是「取宿主当前主题的底色，只调不透明度」，所以亮/暗模式都自动跟随；
+**不要**在 CSS 里写死颜色——那会让插件在别人的主题下崩。
+
+**⑥ 加一个弹窗/面板**：复用 `50-ui.js` 的 `McDialog`（带方块边框、Esc 关闭、点遮罩关闭），
+内容用 `McSection` / `McRow` / `McRow`（`stack: true`）/ `mcu-grid` 网格这几个现成积木搭，
+别自己造一套布局。现有组件只有 7 个：`McIcon`、`McToggle`、`McRange`、`McRow`、`McSection`、
+`McDialog`，加面板时优先拼它们。
+
+### 9.4 四个已经踩过的坑
+
+1. **`MC_CSS` 里不能出现反引号**。它在模板字符串内部，注释里写一个 `` ` `` 就会让 build 报
+   `Unexpected identifier` 之类的语法错。
+2. **overlay 层默认点不动**。`shell.overlay` 是穿透层，注入的元素必须自己写
+   `pointer-events: auto`（`.mcu-overlay` 已经这么做了），否则弹窗看得见点不着。
+3. **音频需要用户手势**。浏览器不允许自动播放，第一次必须由真实点击触发 `mcSound('unlock')`；
+   任何「打开页面就响」的设计都会失败。
+4. **宿主半只能用 Node 内置模块**。`index.js` 里 `import 'node:fs/promises'` 可以，
+   引第三方包会让安装变重、也过不了 DSH 的包校验。所有路径都要做穿越检查（现有代码里那个
+   `ASSET_NAME` 白名单就是干这个的）。
+
+### 9.5 调试速查
+
+```js
+// 浏览器控制台
+MinecraftUI.options()                 // 当前设置
+MinecraftUI.set({ ui: { glass: 0.4 } })  // 局部改设置（等价于设置页操作）
+MinecraftUI.listWallpapers()          // 可用壁纸（含 kind：photo / pixel / user）
+MinecraftUI.setWallpaper('cozy-cabin')
+MinecraftUI.listBgmTracks()           // [{id, name, source}]，source 为 file / user
+MinecraftUI.nextBgmTrack()
+MinecraftUI.showHud(true)             // 控制台显隐；setHudDrop(28) 改纵向偏移
+```
+
+完整的 23 个方法在 `src/60-apply.js` 的 `mcConsoleApi` 里（`options / set / reset / listWallpapers /
+listUserWallpapers / deleteWallpaper / refreshUserWallpapers / setWallpaper / nextWallpaper / toggleTheme /
+audio / listBgmTracks / loadBgmTracks / listUserMusic / deleteUserMusic / refreshUserMusic / nextBgmTrack /
+setBgmTrack / setHudDrop / showHud`）；想加自己的调试入口，往这个对象里加一个函数即可。
+
+宿主侧的三个路由可以直接用浏览器或 `Invoke-RestMethod` 打开验证：
+`/api/minecraft-ui/wallpapers`、`/api/minecraft-ui/music`、`/api/minecraft-ui/sounds/<name>.mp3`。
+返回 401 说明 DSH 改了路由默认鉴权策略（见 README「已知限制」），返回 404 才是文件/清单问题。
+
+---
+
+## 10. 万一收到版权投诉
 
 1. 不要争辩，先处理投诉指向的内容：删掉对应的素材文件并提交，README/Release 里说明已移除；
 2. 检查 Issue/PR 里有没有人贴了素材文件或直链，删掉；
